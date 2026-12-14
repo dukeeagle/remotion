@@ -307,7 +307,9 @@ export const videoIteratorManager = async ({
 		return true;
 	};
 
-	const redrawCurrentFrame = async (): Promise<void> => {
+	const redrawCurrentFrame = async (
+		nonce: Nonce | null = null,
+	): Promise<void> => {
 		if (!lastDrawnFrame) {
 			return;
 		}
@@ -328,8 +330,8 @@ export const videoIteratorManager = async ({
 			}
 		}
 
-		const painted = await paintFrame(lastDrawnFrame, lastDrawnMediaTime, null);
-		if (!painted || destroyed) {
+		const painted = await paintFrame(lastDrawnFrame, lastDrawnMediaTime, nonce);
+		if (!painted || destroyed || nonce?.isStale()) {
 			return;
 		}
 
@@ -473,13 +475,8 @@ export const videoIteratorManager = async ({
 
 			// A loop can map a new composition frame to the same media time
 			// while its effect parameters or output size have changed.
-			const effects = getEffects();
-			const chainState = canvas ? getFrameEffectState(lastDrawnFrame) : null;
-			if (
-				(effects !== lastPaintedEffects ||
-					chainState !== lastPaintedEffectChainState) &&
-				(effects.length > 0 || lastPaintedEffects.length > 0)
-			) {
+			// Let redrawCurrentFrame also retry a paint interrupted by a seek.
+			if (getEffects().length > 0 || lastPaintedEffects.length > 0) {
 				await redrawCurrentFrame();
 			}
 

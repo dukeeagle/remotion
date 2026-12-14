@@ -6,7 +6,7 @@ import {
 	VideoSampleSink,
 } from 'mediabunny';
 import type {EffectDefinitionAndStack} from 'remotion';
-import {Internals} from 'remotion';
+import {createEffect, Internals} from 'remotion';
 import {expect, test, vi} from 'vitest';
 import {acquireSharedInput} from '../get-shared-input';
 import {MediaPlayer} from '../media-player';
@@ -712,6 +712,52 @@ test('ignores pending seek failures after disposal and skips new seeks', async (
 	expect(seek).toHaveBeenCalledOnce();
 	player.videoIteratorManager = null;
 });
+
+test.each([0, 1])(
+	'a seek to %is during an effect redraw presents one frame',
+	async (time) => {
+		const canvas = document.createElement('canvas');
+		const chain = Internals.createEffectChainState(320, 180);
+		const edit = createEffect<{id: number}, null>({
+			type: 'seek-redraw',
+			label: 'Seek redraw',
+			backend: '2d',
+			documentationLink: null,
+			schema: {},
+			calculateKey: ({id}) => String(id),
+			validateParams: () => {},
+			setup: () => null,
+			cleanup: () => {},
+			apply: ({source, target}) =>
+				target.getContext('2d')!.drawImage(source, 0, 0),
+		});
+		let effects: EffectDefinitionAndStack<unknown>[] = [];
+		const onFrame = vi.fn();
+		const player = makeAudioPlayer(null, null, 'video', {
+			canvas,
+			src: '/bigbuckbunny.mp4',
+			onVideoFrameCallback: onFrame,
+			getEffects: () => effects,
+			getEffectChainState: () => chain,
+		});
+		try {
+			await player.initialize(0, true, 1, null);
+			onFrame.mockClear();
+			effects = [{...edit({id: 1}), memoized: true}];
+			const redraw = player.redrawVideoEffects();
+			// Let the queued redraw enter the asynchronous bitmap resize.
+			await Promise.resolve();
+			await Promise.all([redraw, player.seekTo(time, null)]);
+			expect(onFrame).toHaveBeenCalledTimes(1);
+			effects = [{...edit({id: 2}), memoized: true}];
+			await player.redrawVideoEffects();
+			expect(onFrame).toHaveBeenCalledTimes(2);
+		} finally {
+			await player.dispose();
+			Internals.cleanupEffectChainState(chain);
+		}
+	},
+);
 
 // A disposed initialization must not repaint a canvas reused by its replacement.
 test.each(['dimensions', 'first frame', 'effect bridge'] as const)(

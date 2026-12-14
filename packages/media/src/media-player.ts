@@ -1133,7 +1133,7 @@ export class MediaPlayer {
 		// A seek can recycle the source canvas once the redraw finishes.
 		const redraw = this.seekPromiseChain.then(() => {
 			if (!nonce.isStale()) {
-				return this.videoIteratorManager?.redrawCurrentFrame();
+				return this.videoIteratorManager?.redrawCurrentFrame(nonce);
 			}
 		});
 		this.seekPromiseChain = redraw.catch(() => undefined);
